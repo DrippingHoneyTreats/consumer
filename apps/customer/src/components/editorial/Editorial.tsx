@@ -6,7 +6,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowUpRight, Sparkle, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { SwipeDeck } from "./SwipeDeck";
+import { SwipeRow } from "./SwipeRow";
 
 /**
  * Editorial building blocks for the browse pages (Orders, Events, Pastries,
@@ -225,7 +225,7 @@ export function ImageStack({
   const others = pics.slice(1);
   return (
     <div className={cn("relative mx-auto w-full max-w-[520px] pt-6 md:pt-8", className)}>
-      <SwipeDeck
+      <SwipeRow
         all
         tone="none"
         label="Photos"
@@ -347,7 +347,8 @@ export function ProcessSteps({ steps, note, className }: { steps: Step[]; note?:
       <svg aria-hidden viewBox="0 0 1000 400" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block">
         <path d="M120 120 C 300 20, 380 300, 500 200 S 760 40, 880 260" fill="none" stroke="var(--tea)" strokeWidth="2" strokeDasharray="6 8" opacity="0.5" />
       </svg>
-      <SwipeDeck
+      <SwipeRow
+        tone="light"
         label="How it works"
         items={steps.map((s, i) => {
           const Icon = s.icon;
@@ -431,7 +432,7 @@ export function FeatureGridDark({
     <section className={cn("relative overflow-hidden rounded-[32px] px-5 py-10 md:px-10 md:py-14", DARK, className)}>
       <span className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-blush/10 blur-3xl" aria-hidden />
       <SectionIntro pill={pill} title={title} text={text} tone="dark" />
-      <SwipeDeck
+      <SwipeRow
         tone="dark"
         label="Features"
         items={items.map(({ title: t, text: d, icon: Icon }) => (

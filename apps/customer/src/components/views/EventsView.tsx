@@ -29,7 +29,7 @@ import {
   TrustStrip,
 } from "@/components/editorial/Editorial";
 import { EVENT_STEPS, WHY_EVENTS } from "@/components/editorial/content";
-import { SwipeDeck } from "@/components/editorial/SwipeDeck";
+import { SwipeRow } from "@/components/editorial/SwipeRow";
 import { cn } from "@/lib/cn";
 
 type Tab = "ongoing" | "completed" | "cancelled";
@@ -258,7 +258,7 @@ export function EventsView() {
           <EmptyState compact icon={<Inbox size={48} strokeWidth={1.4} />} title="Packages coming soon" message="Chat with us on WhatsApp to plan your table." />
         ) : (
           <>
-          <SwipeDeck tone="none" label="Event packages" items={types.map((t) => <div key={t.id} className="h-full [&>a]:h-full">{packageCard(t)}</div>)} />
+          <SwipeRow label="Event packages" items={types.map((t) => <div key={t.id} className="h-full [&>a]:h-full">{packageCard(t)}</div>)} />
           <ul className="hidden gap-4 md:grid md:grid-cols-2 lg:grid-cols-3">
             {types.map((t, i) => (
               <motion.li
@@ -297,7 +297,7 @@ export function EventsView() {
             />
           ) : (
             <>
-            <SwipeDeck tone="none" label="Your events" items={shownEvents.map((ev) => <div key={ev.id}>{bookingCard(ev)}</div>)} />
+            <SwipeRow label="Your events" items={shownEvents.map((ev) => <div key={ev.id}>{bookingCard(ev)}</div>)} />
             <ul className="hidden gap-3 md:grid md:grid-cols-2">
               {shownEvents.map((ev, i) => (
                 <motion.li key={ev.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>

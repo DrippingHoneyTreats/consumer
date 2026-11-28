@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { Clock, Heart, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { QtyStepper } from "@/components/ui/QtyStepper";
-import { formatNgn } from "@/lib/format";
+import { itemPriceLabel } from "@/lib/format";
 import { ITEM_PLACEHOLDER, toneFor } from "@/lib/placeholders";
 import type { Item } from "@/lib/types";
 import { easeGentle } from "@/lib/motion";
@@ -88,7 +88,7 @@ export function ItemCard({
       </button>
 
       <div className="flex min-h-11 items-center justify-between gap-2 px-1.5 pb-1 pt-2">
-        <p className="font-display text-base font-semibold text-deep">{formatNgn(item.basePrice)}</p>
+        <p className="font-display text-base font-semibold text-deep">{itemPriceLabel(item)}</p>
         {qty > 0 && onQtyChange ? (
           <QtyStepper size="sm" value={qty} min={0} max={item.maxQty} onChange={onQtyChange} />
         ) : (

@@ -10,6 +10,26 @@ export function formatNgn(kobo: number): string {
   }).format(naira);
 }
 
+/**
+ * Starting price of an item. With several sizes at different prices the card
+ * says "From ₦lowest"; the exact price shows once a size is picked.
+ */
+export function itemPrice(item: { basePrice: number; variants?: { price: number }[] | null }): {
+  amount: number;
+  from: boolean;
+} {
+  const prices = (item.variants ?? []).map((v) => v.price).filter((p) => p > 0);
+  if (!prices.length) return { amount: item.basePrice, from: false };
+  const min = Math.min(...prices);
+  return { amount: min, from: prices.some((p) => p !== min) };
+}
+
+/** "From ₦1,500" or "₦1,500" — for places with room for one line of text. */
+export function itemPriceLabel(item: Parameters<typeof itemPrice>[0]): string {
+  const { amount, from } = itemPrice(item);
+  return from ? `From ${formatNgn(amount)}` : formatNgn(amount);
+}
+
 /** "Morning Mart" / "Afternoon Mart" / "Evening Mart" — or "Good evening" with no name. */
 export function greetingForNow(name?: string | null): string {
   const hour = new Date().getHours();

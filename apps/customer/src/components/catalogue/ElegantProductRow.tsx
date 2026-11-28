@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { motion } from "framer-motion";
 import { Plus } from "lucide-react";
-import { formatNgn } from "@/lib/format";
+import { itemPriceLabel } from "@/lib/format";
 import { ITEM_PLACEHOLDER } from "@/lib/placeholders";
 import type { CatalogueItem } from "@/lib/catalogue-types";
 import { easeGentle } from "@/lib/motion";
@@ -123,7 +123,7 @@ export function ElegantProductRow({ item, index = 0, onOpen }: Props) {
             </span>
           ) : null}
           <span className={cn("mt-3 inline-flex items-baseline gap-2", flip && "flex-row-reverse")}>
-            <span className="font-display text-lg text-[#5d4037] md:text-xl">{formatNgn(item.basePrice)}</span>
+            <span className="font-display text-lg text-[#5d4037] md:text-xl">{itemPriceLabel(item)}</span>
             {soldOut ? <span className="text-xs font-semibold text-[#5d4037]/40">Sold out</span> : null}
           </span>
         </span>

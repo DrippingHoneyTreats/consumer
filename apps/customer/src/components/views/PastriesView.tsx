@@ -38,7 +38,7 @@ import {
   TrustStrip,
 } from "@/components/editorial/Editorial";
 import { ORDER_STEPS, TRUST_WORDS, WHY_PASTRIES } from "@/components/editorial/content";
-import { SwipeDeck } from "@/components/editorial/SwipeDeck";
+import { SwipeRow } from "@/components/editorial/SwipeRow";
 
 const ease = easeGentle;
 
@@ -310,8 +310,7 @@ export function PastriesView() {
               }
               text="Pick a collection to see every treat, price and size."
             />
-            <SwipeDeck
-              tone="none"
+            <SwipeRow
               label="Collections"
               items={categories.map((cat, index) => (
                 <div key={cat.id} className="h-[340px] [&>a]:h-full">

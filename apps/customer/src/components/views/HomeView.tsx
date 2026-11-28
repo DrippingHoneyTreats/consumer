@@ -29,7 +29,7 @@ import { PageSkeleton } from "@/components/ui/ColumnLoader";
 import { easeGentle, fadeUp, kenBurns, springSnappy, stagger } from "@/lib/motion";
 import { HeroImageCycle } from "@/components/motion/HeroImageCycle";
 import { cn } from "@/lib/cn";
-import { SwipeDeck } from "@/components/editorial/SwipeDeck";
+import { SwipeRow } from "@/components/editorial/SwipeRow";
 
 const SLIDE_MS = 4500;
 const ease = easeGentle;
@@ -484,13 +484,11 @@ export function HomeView() {
             <SectionTitle title="Popular this week" href="/pastries" />
             {popular.length ? (
               <>
-                <SwipeDeck
-                  tone="none"
+                <SwipeRow
+                  size="half"
                   label="Popular this week"
                   items={popular.slice(0, 8).map((item, i) => (
-                    <div key={item.id} className="mx-auto w-full max-w-[300px]">
-                      <ProductCard item={item} index={i} layout="grid" onOpen={() => openItem(item)} onAdd={() => (needsOptions(item) ? openItem(item) : void addItem({ item }))} />
-                    </div>
+                    <ProductCard key={item.id} item={item} index={i} layout="grid" onOpen={() => openItem(item)} onAdd={() => (needsOptions(item) ? openItem(item) : void addItem({ item }))} />
                   ))}
                 />
                 <div className="-mx-1 hidden gap-3 overflow-x-auto px-1 pb-2 no-scrollbar md:flex md:gap-4 lg:hidden">
@@ -554,8 +552,7 @@ export function HomeView() {
             viewport={{ once: false, amount: 0.15 }}
             transition={{ duration: 0.75, ease }}
           >
-            <SwipeDeck
-              tone="none"
+            <SwipeRow
               label="More from DHT"
               items={[
                 <div key="events" className="h-full [&>div]:h-full">

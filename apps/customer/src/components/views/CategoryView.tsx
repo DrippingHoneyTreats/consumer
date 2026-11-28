@@ -9,7 +9,7 @@ import { ArrowRight, BadgeCheck, ChevronLeft, Heart, Inbox, Leaf, ShoppingBag, T
 import { getCategoryItems, needsOptions } from "@/lib/catalogue";
 import type { CatalogueItem } from "@/lib/catalogue-types";
 import { categoryImage, ITEM_PLACEHOLDER } from "@/lib/placeholders";
-import { contactLink, formatNgn, titleFromSlug } from "@/lib/format";
+import { contactLink, itemPriceLabel, titleFromSlug } from "@/lib/format";
 import { useScrolledPast } from "@/hooks/useAppScroll";
 import { ItemAddSheet } from "@/components/catalogue/ItemAddSheet";
 import { EmptyState, OfflineState } from "@/components/ui/EmptyState";
@@ -18,7 +18,7 @@ import { useCartActions } from "@/hooks/useCartActions";
 import { cn } from "@/lib/cn";
 import { ProductCard } from "@/components/catalogue/ProductCard";
 import { ArrowPill, CtaBanner, SectionIntro, TrustStrip } from "@/components/editorial/Editorial";
-import { SwipeDeck } from "@/components/editorial/SwipeDeck";
+import { SwipeRow } from "@/components/editorial/SwipeRow";
 
 const valueBar = [
   { icon: Leaf, title: "Quality Ingredients", blurb: "Whole grains & real fibre", tone: "bg-sage-soft text-tea" },
@@ -133,15 +133,13 @@ export function CategoryView() {
         />
       ) : (
         <>
-          {/* Phones: every treat in one swipeable deck */}
-          <SwipeDeck
+          {/* Phones: every treat side by side in a swipeable row */}
+          <SwipeRow
             className="mb-10"
-            tone="none"
+            size="half"
             label={title}
             items={items.map((item, i) => (
-              <div key={item.id} className="mx-auto w-full max-w-[300px]">
-                <ProductCard item={item} index={i} layout="grid" onOpen={() => openItem(item)} onAdd={() => (needsOptions(item) ? openItem(item) : void addItem({ item }))} />
-              </div>
+              <ProductCard key={item.id} item={item} index={i} layout="grid" onOpen={() => openItem(item)} onAdd={() => (needsOptions(item) ? openItem(item) : void addItem({ item }))} />
             ))}
           />
 
@@ -236,7 +234,7 @@ export function CategoryView() {
                   </span>
                   <span className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-white via-white/95 to-transparent px-4 pb-4 pt-6">
                     <span className="block truncate font-display text-lg text-deep">{item.name}</span>
-                    <span className="mt-0.5 text-xs font-semibold text-[#c47b62]">{formatNgn(item.basePrice)}</span>
+                    <span className="mt-0.5 text-xs font-semibold text-[#c47b62]">{itemPriceLabel(item)}</span>
                   </span>
                 </button>
               ) : null,

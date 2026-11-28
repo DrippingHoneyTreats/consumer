@@ -23,7 +23,7 @@ import {
   StatCard,
 } from "@/components/editorial/Editorial";
 import { ORDER_STEPS } from "@/components/editorial/content";
-import { SwipeDeck } from "@/components/editorial/SwipeDeck";
+import { SwipeRow } from "@/components/editorial/SwipeRow";
 import { AuthGateSheet } from "@/components/auth/AuthGateSheet";
 import { toast } from "@/components/ui/Toast";
 import { CurrentCheckoutPanel } from "@/components/orders/CurrentCheckoutPanel";
@@ -324,8 +324,7 @@ export default function OrdersPage() {
                 <TabEmpty actionHref="/pastries" actionLabel="Browse pastries" />
               ) : (
                 <>
-                <SwipeDeck
-                  tone="none"
+                <SwipeRow
                   label="Ongoing orders"
                   items={buckets.ongoing.map((order, i) => (
                     <OrderListCard key={order.id} order={order} mode="ongoing" index={i} />
@@ -347,8 +346,7 @@ export default function OrdersPage() {
                 <TabEmpty actionHref="/pastries" actionLabel="Order now" />
               ) : (
                 <>
-                <SwipeDeck
-                  tone="none"
+                <SwipeRow
                   label="Completed orders"
                   items={buckets.recent.map((order, i) => (
                     <OrderListCard key={order.id} order={order} mode="completed" index={i} onReorder={() => reorder(order.id)} />

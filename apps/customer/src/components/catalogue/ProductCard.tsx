@@ -4,7 +4,7 @@ import type { Ref } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
 import { Plus, Star } from "lucide-react";
-import { formatNgn } from "@/lib/format";
+import { formatNgn, itemPrice } from "@/lib/format";
 import { ITEM_PLACEHOLDER } from "@/lib/placeholders";
 import type { CatalogueItem } from "@/lib/catalogue-types";
 import { easeGentle, springSnappy } from "@/lib/motion";
@@ -24,6 +24,7 @@ export function ProductCard({ ref, item, index = 0, layout = "grid", onAdd, onOp
   const soldOut = item.status === "sold_out";
   const image = item.images?.[0] || ITEM_PLACEHOLDER;
   const rail = layout === "rail";
+  const price = itemPrice(item);
 
   return (
     <motion.article
@@ -68,7 +69,7 @@ export function ProductCard({ ref, item, index = 0, layout = "grid", onAdd, onOp
 
       <div className="flex flex-1 flex-col gap-1 px-3 pb-3 pt-2.5">
         <button type="button" onClick={onOpen} className="text-left">
-          <h3 className="line-clamp-1 text-[13px] font-semibold text-deep md:text-sm">{item.name}</h3>
+          <h3 className={cn("text-[13px] font-semibold leading-snug text-deep md:text-sm", rail ? "line-clamp-1" : "line-clamp-2")}>{item.name}</h3>
           {item.rating ? (
             <p className="mt-0.5 flex items-center gap-1 text-[11px] text-deep/50">
               <Star size={11} className="fill-honey text-honey" />
@@ -77,8 +78,11 @@ export function ProductCard({ ref, item, index = 0, layout = "grid", onAdd, onOp
             </p>
           ) : null}
         </button>
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-          <p className="font-display text-[15px] font-semibold text-deep md:text-base">{formatNgn(item.basePrice)}</p>
+        <div className="mt-auto flex flex-col gap-2 pt-1 md:flex-row md:items-center md:justify-between">
+          <p className="flex min-w-0 flex-col leading-tight">
+            {price.from ? <span className="text-[10px] font-medium uppercase tracking-wide text-deep/45">From</span> : null}
+            <span className="font-display text-[15px] font-semibold text-deep md:text-base">{formatNgn(price.amount)}</span>
+          </p>
           <motion.button
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.92 }}
@@ -90,7 +94,7 @@ export function ProductCard({ ref, item, index = 0, layout = "grid", onAdd, onOp
               onAdd?.();
             }}
             aria-label={`Add ${item.name}`}
-            className="flex h-9 shrink-0 items-center justify-center gap-1 rounded-full bg-deep pl-2.5 pr-3.5 text-xs font-semibold text-white shadow-[0_10px_20px_-10px_rgba(63,95,70,0.85)] disabled:bg-deep/25"
+            className="flex h-9 w-full shrink-0 items-center justify-center gap-1 rounded-full bg-deep pl-2.5 pr-3.5 md:w-auto text-xs font-semibold text-white shadow-[0_10px_20px_-10px_rgba(63,95,70,0.85)] disabled:bg-deep/25"
           >
             {soldOut ? (
               "Sold out"
