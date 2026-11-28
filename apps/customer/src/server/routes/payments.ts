@@ -102,10 +102,13 @@ async function settle(
     return { status: "success", orderId: order.id };
   }
 
+  // The order row started life as the customer's cart, possibly days ago. Its
+  // date (shown everywhere and used for sorting) becomes the moment it was placed.
+  const placedAt = new Date().toISOString();
   const placed = must(
     await db()
       .from("orders")
-      .update({ status: "placed", paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .update({ status: "placed", paid_at: placedAt, created_at: placedAt, updated_at: placedAt })
       .eq("id", order.id)
       .in("status", DRAFT_STATUSES)
       .select("id"),

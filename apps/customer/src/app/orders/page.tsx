@@ -272,7 +272,7 @@ export default function OrdersPage() {
             tags={
               user
                 ? [
-                    hasCurrent ? "1 order in progress" : "No order in progress",
+                    hasCurrent ? "Checkout in progress" : "Cart is empty",
                     `${buckets.recent.length} completed`,
                     "WhatsApp updates",
                   ]
