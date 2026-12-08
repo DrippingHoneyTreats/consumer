@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 import { MotionConfig } from "framer-motion";
-import { ToastHost } from "@/components/ui/Toast";
+import { SessionTimeout } from "@dht/ui";
+import { ToastHost, toast } from "@/components/ui/Toast";
 import { PwaRegister } from "@/components/pwa/PwaRegister";
 import { AppShell } from "@/components/brand/AppShell";
 import { TabBar } from "@/components/nav/TabBar";
@@ -16,6 +17,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const refreshMe = useAuthStore((s) => s.refreshMe);
   const userId = useAuthStore((s) => s.user?.id);
   const hydrated = useAuthStore((s) => s.hydrated);
+  const logout = useAuthStore((s) => s.logout);
   const mergeGuest = useCartStore((s) => s.mergeGuest);
   const setDraft = useCartStore((s) => s.setDraft);
   useHideBrokenImages();
@@ -39,6 +41,13 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         <TabBar />
       </AppShell>
       <CartFlyLayer />
+      <SessionTimeout
+        enabled={hydrated && !!userId}
+        onLogout={async () => {
+          await logout();
+          toast.info("You were logged out after 45 minutes of inactivity. Log in again to continue.");
+        }}
+      />
       <PwaRegister />
       <ToastHost />
     </MotionConfig>

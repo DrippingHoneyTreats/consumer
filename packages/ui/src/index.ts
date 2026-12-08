@@ -8,4 +8,5 @@ export { Skeleton } from "./Skeleton";
 export { QtyStepper } from "./QtyStepper";
 export { SegmentedTabs } from "./SegmentedTabs";
 export { ToastHost, toast, useToastStore } from "./Toast";
+export { SessionTimeout, type SessionTimeoutProps } from "./SessionTimeout";
 export { cn } from "./cn";
