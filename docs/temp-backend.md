@@ -175,7 +175,7 @@ server variable from the root `.env.example` (CUSTOMER section):
 `APP_URL` (exact public URL, no trailing slash), `ADMIN_APP_URL`, `SESSION_SECRET`
 (`openssl rand -hex 32`), `SUPABASE_*`, `ADMIN_EMAILS`, `ADMIN_NOTIFY_EMAILS`,
 `ADMIN_NOTIFY_WHATSAPP`, `CLOUDINARY_*`, `SMTP_*` (or `RESEND_API_KEY`), `WHATSAPP_*`, `GOOGLE_*`,
-`PAYMENT_PROVIDER`, `FLW_*`, plus `NEXT_PUBLIC_WHATSAPP` (real business number).
+`PAYMENT_PROVIDER`, `FLW_*`, (the business WhatsApp, 0815 464 3603, is set in `apps/customer/src/lib/format.ts`).
 Do **not** set `DEV_OTP_CODE` in production.
 
 **Admin site** (new Netlify site, same repo). Package directory: `apps/admin`.

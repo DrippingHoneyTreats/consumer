@@ -88,6 +88,11 @@ export type Order = {
     etaMinutes?: number | null;
   } | null;
   statusLogs?: { status: string; createdAt: string; note?: string | null }[];
+  /** "admin" = entered by staff from a WhatsApp/Instagram DM or a call. */
+  source?: "website" | "admin";
+  /** Staff orders: the one channel we message the customer on. */
+  contactChannel?: "whatsapp" | "email" | null;
+  paidAt?: string | null;
 };
 
 export type Address = {

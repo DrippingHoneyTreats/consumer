@@ -21,6 +21,8 @@ export type TplOrder = {
   items: TplItem[];
   subtotal?: number;
   discount?: number;
+  /** Only set on orders staff entered; website orders pay the rider on arrival. */
+  deliveryFee?: number;
   total: number;
   fulfillment?: "delivery" | "pickup";
   addressSnapshot?: Record<string, unknown> | null;
@@ -141,7 +143,7 @@ function rows(list: Array<[string, string | null | undefined]>) {
 }
 
 /** Receipt table with totals. */
-function receipt(o: TplOrder) {
+function receipt(o: TplOrder, totalLabel = "Paid") {
   const lines = o.items
     .map(
       (i) => `<tr>
@@ -154,9 +156,9 @@ function receipt(o: TplOrder) {
   if (o.discount) totals.push(["Discount", "−" + naira(o.discount)]);
   totals.push([
     o.fulfillment === "pickup" ? "Pickup" : "Delivery",
-    o.fulfillment === "pickup" ? "Free" : "Pay rider on arrival",
+    o.fulfillment === "pickup" ? "Free" : o.deliveryFee ? naira(o.deliveryFee) : "Pay rider on arrival",
   ]);
-  totals.push(["Paid", naira(o.total), true]);
+  totals.push([totalLabel, naira(o.total), true]);
   const tot = totals
     .map(
       ([k, v, strong]) => `<tr>
@@ -179,7 +181,7 @@ function fulfilmentBlock(o: TplOrder) {
   return rows([
     ["Collection", "Delivery"],
     ["Delivering to", where],
-    ["Delivery fee", "Paid to the rider when your order arrives"],
+    ["Delivery fee", o.deliveryFee ? "Included in the total" : "Paid to the rider when your order arrives"],
   ]);
 }
 
@@ -354,6 +356,181 @@ export function orderUpdateEmail(
       body: para(`Hi ${esc(first(d.name))}, ${copy.body.charAt(0).toLowerCase()}${copy.body.slice(1)}`) + extra.join("") + button("Track your order", track),
     }),
     text: `${copy.heading}\n\nHi ${first(d.name)}, ${copy.body}${key === "out_for_delivery" && o.delivery?.riderName ? `\nRider: ${o.delivery.riderName} ${o.delivery.riderPhone ?? ""}\nPlease have the delivery fee ready.` : ""}\n\nTrack: ${track}${textFooter()}`,
+  };
+}
+
+// ───────────────────────── Invoices & receipts (staff orders) ─────────────────────────
+
+const WHATSAPP_DISPLAY = "0815 464 3603";
+
+/** Business details printed on invoices/receipts (also used by the PNG version). */
+export const DOC_BUSINESS = { address: ADDRESS, whatsapp: WHATSAPP_DISPLAY, email: CONTACT, site: SITE };
+
+/** "₦24,600.00" (amounts are kobo). */
+export const money = (kobo: number) =>
+  "₦" + ((kobo ?? 0) / 100).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** "08/12/2026" in Lagos time. */
+export const dmy = (d: Date | string) =>
+  new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Africa/Lagos" });
+
+export type DocKind = "invoice" | "receipt";
+
+/** Account the invoice asks the customer to pay into. */
+export type TplPayTo = { bank: string; accountNumber: string; accountName: string };
+
+export type TplDocument = {
+  kind: DocKind;
+  order: TplOrder & {
+    createdAt: string;
+    paidAt?: string | null;
+    paymentMethod?: string | null;
+    paymentReference?: string | null;
+    payTo?: TplPayTo | null;
+    /** The channel staff picked for this customer. */
+    contactChannel?: "whatsapp" | "email" | null;
+  };
+  customer: TplPerson;
+  /** Public link to this document (web version, printable to PDF). */
+  url: string;
+};
+
+/** Fallback when an order has no account saved (shouldn't happen for new orders). */
+const NO_ACCOUNT_NOTE = `To pay, message Dripping Honey Treats on WhatsApp (${WHATSAPP_DISPLAY}) for our account details.`;
+
+
+/**
+ * Invoice / receipt laid out like a formal bill: business header, status
+ * stamp, number and dates, "Invoiced to" (and "Pay to"), line items and
+ * totals. Table-based with inline styles so it renders in email apps; the
+ * same HTML is served on the web (with a print button) for PDF download.
+ */
+export function orderDocumentHtml(ctx: Ctx, d: TplDocument, opts: { web?: boolean } = {}): string {
+  const o = d.order;
+  const paid = Boolean(o.paidAt);
+  const title = `${d.kind === "receipt" ? "Receipt" : "Invoice"} #${o.orderNo}`;
+  const logo = ctx.logoUrl || `${ctx.appUrl}/assets/logo/logo.png`;
+  const pickup = o.fulfillment === "pickup";
+  const subtotal = o.subtotal ?? o.items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+  const th = `padding:10px 12px;background:#F1F1F1;border:1px solid #DDDDDD;font:700 13px ${FONT};color:${C.text}`;
+  const td = `padding:10px 12px;border:1px solid #DDDDDD;font:13px/1.5 ${FONT};color:${C.text};vertical-align:top`;
+  const tot = `padding:9px 12px;background:#F1F1F1;border:1px solid #DDDDDD;font:700 13px ${FONT};color:${C.text}`;
+
+  const stamp = paid
+    ? `<span style="display:inline-block;padding:6px 14px;border:2px solid ${C.deep};border-radius:6px;font:800 14px ${FONT};letter-spacing:.14em;color:${C.deep}">PAID</span>`
+    : `<span style="display:inline-block;padding:6px 14px;border:2px solid ${C.danger};border-radius:6px;font:800 14px ${FONT};letter-spacing:.14em;color:${C.danger}">UNPAID</span>`;
+
+  const toLines = [
+    d.customer.fullName,
+    d.customer.phone,
+    d.customer.email,
+    pickup ? "Pickup" : addressOf(o),
+    !pickup && typeof o.addressSnapshot?.landmark === "string" ? `Landmark: ${o.addressSnapshot.landmark}` : null,
+  ].filter(Boolean);
+
+  const itemRows = o.items
+    .map((i) => {
+      const note = (i as TplItem & { note?: string | null }).note;
+      return `<tr><td style="${td}">${esc(i.nameSnapshot)} × ${i.qty}${
+        note ? `<br><span style="color:${C.muted};font-size:12px">${esc(note)}</span>` : ""
+      }</td><td align="center" style="${td};white-space:nowrap">${money(i.unitPrice * i.qty)}</td></tr>`;
+    })
+    .join("");
+  const totals: Array<[string, string]> = [["Sub Total", money(subtotal)]];
+  if (!pickup) totals.push(["Delivery", o.deliveryFee ? money(o.deliveryFee) : "Paid to rider on arrival"]);
+  if (o.discount) totals.push(["Discount", `−${money(o.discount)}`]);
+  totals.push(["Total", money(o.total)]);
+  const totalRows = totals
+    .map(([k, v]) => `<tr><td align="right" style="${tot}">${esc(k)}</td><td align="center" style="${tot};white-space:nowrap">${esc(v)}</td></tr>`)
+    .join("");
+
+  const dateRows = [`Invoice Date: ${dmy(o.createdAt)}`, paid ? `Payment Date: ${dmy(o.paidAt!)}` : null]
+    .filter(Boolean)
+    .map((l) => `<p style="margin:6px 0 0;font:14px ${FONT};color:${C.text}">${esc(l)}</p>`)
+    .join("");
+
+  const closing = paid
+    ? `Thank you! We've received your payment. We'll keep in touch with you ${
+        o.contactChannel === "email" ? "by email" : o.contactChannel === "whatsapp" ? "on WhatsApp" : "on your preferred channel"
+      } about your order.`
+    : o.payTo
+      ? `Please pay into the account above and use ${o.orderNo} as your payment reference. We'll send your receipt once it arrives.`
+      : NO_ACCOUNT_NOTE;
+
+  // "Pay To" sits beside "Invoiced To" on unpaid invoices.
+  const payTo =
+    !paid && o.payTo
+      ? `<p style="margin:0 0 4px;font:700 14px ${FONT};color:${C.text}">Pay To</p>
+<p style="margin:0;font:13px/1.6 ${FONT};color:${C.text}">${esc(o.payTo.bank)}<br>
+<span style="font:700 20px/1.4 ${FONT};letter-spacing:.04em;color:${C.text}">${esc(o.payTo.accountNumber)}</span><br>${esc(o.payTo.accountName)}<br>
+<span style="color:${C.muted}">Reference: ${esc(o.orderNo)}</span></p>`
+      : "";
+
+  const toolbar = opts.web
+    ? `<div class="no-print" style="max-width:720px;margin:0 auto 14px;text-align:right">
+<button onclick="window.print()" style="padding:11px 22px;border:0;border-radius:999px;background:${C.deep};color:#fff;font:600 14px ${FONT};cursor:pointer">Download PDF / Print</button></div>`
+    : "";
+  const viewLink = opts.web
+    ? ""
+    : `<p style="margin:18px 0 0;font:13px ${FONT};color:${C.muted}"><a href="${esc(d.url)}" style="color:${C.deep};font-weight:600">View or download this ${d.kind} as a PDF</a></p>`;
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only"><meta name="robots" content="noindex"><title>${esc(title)} · Dripping Honey Treats</title>
+<style>@media print{.no-print{display:none!important}body{background:#fff!important}.sheet{border:0!important;padding:0!important}}@page{margin:14mm}</style></head>
+<body style="margin:0;padding:24px 12px;background:${opts.web ? "#EDEDED" : "#FFFFFF"}">
+${toolbar}
+<table role="presentation" class="sheet" width="100%" cellpadding="0" cellspacing="0" style="max-width:720px;margin:0 auto;background:#FFFFFF;${opts.web ? "border:1px solid #DDDDDD;" : ""}padding:28px 26px">
+<tr><td>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td style="vertical-align:top"><img src="${esc(logo)}" width="64" height="64" alt="" style="display:block;border:0;border-radius:14px">
+<div style="margin-top:8px;font:600 18px ${SERIF};color:${C.deep}">Dripping Honey Treats</div></td>
+<td align="right" style="vertical-align:top">${stamp}
+<p style="margin:12px 0 0;font:600 15px ${FONT};color:${C.text}">Dripping Honey Treats</p>
+<p style="margin:4px 0 0;font:12px/1.6 ${FONT};color:${C.muted}">${esc(ADDRESS)}<br>WhatsApp: ${WHATSAPP_DISPLAY}<br>${CONTACT}<br>${SITE}</p></td>
+</tr></table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0 0"><tr>
+<td style="background:#F1F1F1;padding:16px 18px"><p style="margin:0;font:700 22px ${FONT};color:${C.text}">${esc(title)}</p>${dateRows}</td>
+</tr></table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0 0"><tr>
+<td style="vertical-align:top;padding-right:12px"><p style="margin:0 0 4px;font:700 14px ${FONT};color:${C.text}">${d.kind === "receipt" ? "Received From" : "Invoiced To"}</p>
+<p style="margin:0;font:13px/1.6 ${FONT};color:${C.text}">${toLines.map(esc).join("<br>")}</p></td>
+${payTo ? `<td style="vertical-align:top;width:46%;background:${C.cream};border:1px solid ${C.line};padding:12px 14px">${payTo}</td>` : ""}
+</tr></table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0 0;border-collapse:collapse">
+<tr><td align="center" style="${th}">Description</td><td align="center" style="${th};width:150px">Total</td></tr>
+${itemRows}${totalRows}
+</table>
+
+
+<p style="margin:22px 0 0;font:13px/1.6 ${FONT};color:${C.text}">${esc(closing)}</p>
+${viewLink}
+<p style="margin:26px 0 0;text-align:center;font:12px ${FONT};color:${C.muted}">Generated on ${dmy(new Date())}</p>
+</td></tr></table>
+</body></html>`;
+}
+
+export function orderDocumentEmail(ctx: Ctx, d: TplDocument): Email {
+  const o = d.order;
+  const receipt = d.kind === "receipt";
+  const title = `${receipt ? "Receipt" : "Invoice"} #${o.orderNo}`;
+  const status = o.paidAt ? `Paid: ${money(o.total)}` : `Amount due: ${money(o.total)}`;
+  return {
+    subject: `${title} from Dripping Honey Treats`,
+    preheader: `${status}.`,
+    html: orderDocumentHtml(ctx, d),
+    text: `${title}\nDripping Honey Treats · ${ADDRESS} · WhatsApp ${WHATSAPP_DISPLAY}\n\n${o.items
+      .map((i) => `${i.nameSnapshot} × ${i.qty}: ${money(i.unitPrice * i.qty)}`)
+      .join("\n")}${o.deliveryFee ? `\nDelivery: ${money(o.deliveryFee)}` : ""}${o.discount ? `\nDiscount: −${money(o.discount)}` : ""}\nTotal: ${money(o.total)}\n${status}\n\n${
+      o.paidAt
+        ? "Thank you for your payment."
+        : o.payTo
+          ? `Pay to: ${o.payTo.bank} ${o.payTo.accountNumber} (${o.payTo.accountName}). Reference: ${o.orderNo}.`
+          : NO_ACCOUNT_NOTE
+    }\n\nView or download: ${d.url}${textFooter()}`,
   };
 }
 

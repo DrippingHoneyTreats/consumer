@@ -199,6 +199,94 @@ export async function notifyOrderStatus(order: OrderForNotify, customer: Person,
   return deliver(attempts);
 }
 
+// ───────────────────────── Orders taken by staff (DMs) ─────────────────────────
+// Staff created these, so no admin alerts. The customer hears from us three
+// times, only on the channel staff picked: the invoice, the receipt once it's
+// marked paid, and when it's completed.
+
+export type ContactChannel = "whatsapp" | "email";
+export type StaffOrder = OrderForNotify & {
+  createdAt: string;
+  paidAt?: string | null;
+  paymentMethod?: string | null;
+  paymentReference?: string | null;
+  payTo?: T.TplPayTo | null;
+  contactChannel?: ContactChannel | null;
+};
+
+/**
+ * WhatsApp Cloud API configured? Until it is, staff send WhatsApp messages
+ * themselves from the order page (see staffOrderWhatsappText), so we don't try.
+ */
+export const whatsappAuto = Boolean(env.whatsapp.token && env.whatsapp.phoneNumberId);
+
+/** The message staff paste into WhatsApp when it can't be sent automatically. */
+export function staffOrderWhatsappText(order: StaffOrder, name: string | null | undefined, what: T.DocKind | "completed", url: string): string {
+  const hi = `Hi ${firstName(name)},`;
+  if (what === "completed") return `${hi} your order ${order.orderNo} is complete. Thank you for ordering from Dripping Honey Treats! 🍯`;
+  if (what === "receipt") {
+    return `${hi} we've received your payment of ${naira(order.total)} for order ${order.orderNo}. Thank you! Your receipt is attached.\n\nPDF copy: ${url}`;
+  }
+  // Account details are on the image and the PDF, so the message stays short.
+  return `${hi} your invoice for order ${order.orderNo} from Dripping Honey Treats is attached. Amount due: ${naira(order.total)}.\n\nPDF copy: ${url}`;
+}
+
+/** Sends the invoice (unpaid) or receipt (paid) with a link to the printable copy. */
+export async function notifyStaffOrderDocument(
+  order: StaffOrder,
+  customer: Person,
+  channel: ContactChannel,
+  kind: T.DocKind,
+  url: string,
+) {
+  const attempts: Attempt[] = [];
+  if (channel === "whatsapp" && customer.phone && whatsappAuto) {
+    const phone = customer.phone;
+    const message =
+      kind === "receipt"
+        ? `we've received your payment of ${naira(order.total)}. Thank you! Your receipt: ${url}`
+        : `your invoice is ready. Amount due: ${naira(order.total)}.${
+            order.payTo
+              ? ` Please pay to ${order.payTo.bank}, ${order.payTo.accountNumber} (${order.payTo.accountName}) and use ${order.orderNo} as the reference.`
+              : ""
+          } View or download your invoice: ${url}`;
+    attempts.push(
+      whatsapp(phone, `staff_order_${kind}`, () => sendWhatsappUpdate(phone, firstName(customer.fullName), `order ${order.orderNo}`, message)),
+    );
+  }
+  if (channel === "email" && customer.email) {
+    attempts.push(
+      email(
+        customer.email,
+        `staff_order_${kind}`,
+        T.orderDocumentEmail(ctx(), { kind, order, customer, url }),
+      ),
+    );
+  }
+  return deliver(attempts);
+}
+
+export async function notifyStaffOrderCompleted(order: StaffOrder, customer: Person, channel: ContactChannel) {
+  const attempts: Attempt[] = [];
+  if (channel === "whatsapp" && customer.phone && whatsappAuto) {
+    const phone = customer.phone;
+    attempts.push(
+      whatsapp(phone, "staff_order_completed", () =>
+        sendWhatsappUpdate(
+          phone,
+          firstName(customer.fullName),
+          `order ${order.orderNo}`,
+          "your order is complete. Thank you for ordering from Dripping Honey Treats! 🍯",
+        ),
+      ),
+    );
+  }
+  if (channel === "email" && customer.email) {
+    attempts.push(email(customer.email, "staff_order_completed", T.orderCompletedEmail(ctx(), { name: customer.fullName, order })));
+  }
+  return deliver(attempts);
+}
+
 /** Admin heads-up when a payment needs a human to look at it. */
 export async function notifyPaymentIssue(d: { orderNo: string; reference: string; message: string }) {
   return deliver([

@@ -31,7 +31,8 @@ export async function GET() {
 
 - Website: ${SITE_URL}
 - Location: ${BUSINESS.address.full}
-- Email: ${BUSINESS.email}${BUSINESS.phone ? `\n- WhatsApp: ${BUSINESS.phone}` : ""}
+- Email: ${BUSINESS.email}
+- WhatsApp: ${BUSINESS.whatsappName}, ${BUSINESS.phone} (${BUSINESS.whatsappUrl})
 - Delivery areas: ${BUSINESS.areasServed.join(", ")}, and across Lagos
 - Pickup: ${pickupAddress || BUSINESS.address.full}${pickupHours ? ` (${pickupHours})` : ""}
 - Payment: online by card, bank transfer or USSD (prices in Nigerian naira). The delivery fee is paid to the rider on arrival.

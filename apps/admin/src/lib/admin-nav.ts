@@ -4,6 +4,7 @@ import {
   Home,
   Tags,
   LayoutDashboard,
+  PlusCircle,
   ShoppingCart,
   Megaphone,
   Shield,
@@ -26,7 +27,8 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   {
     label: "Sales",
     items: [
-      { href: "/orders", label: "Orders", icon: LayoutDashboard },
+      { href: "/orders", label: "Orders", icon: LayoutDashboard, match: (p) => p.startsWith("/orders") && p !== "/orders/new" },
+      { href: "/orders/new", label: "New order", icon: PlusCircle },
       { href: "/abandoned", label: "Unfinished", icon: ShoppingCart },
       { href: "/events", label: "Events", icon: CalendarDays },
     ],

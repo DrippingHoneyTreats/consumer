@@ -7,13 +7,15 @@ import { useParams } from "next/navigation";
 import { Bike, Mail, MapPin, MessageCircle, Phone, Store } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import type { Order } from "@/lib/types";
-import { formatDateTime, formatNgn, timeAgo, whatsappLink, orderStatusLabel } from "@/lib/format";
+import { formatDate, formatDateTime, formatNgn, timeAgo, whatsappLink, orderStatusLabel } from "@/lib/format";
 import { followUpMessage, STAGE_LABEL, stageOf } from "@/lib/followup";
 import { ITEM_PLACEHOLDER } from "@/lib/placeholders";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/Badge";
 import { OfflineState } from "@/components/ui/EmptyState";
 import { StatusActionBar } from "@/components/admin/StatusActionBar";
+import { StaffOrderStatus } from "@/components/admin/StaffOrderStatus";
+import { AdminOrderTag } from "@/components/admin/AdminOrderTag";
 import { Avatar, DetailLayout, Fields, PageHeader, Panel } from "@/components/admin/kit";
 
 type Detail = Order & {
@@ -23,6 +25,13 @@ type Detail = Order & {
   updatedAt?: string;
   paidAt?: string | null;
   promoCode?: string | null;
+  /** Staff orders: public link to the customer's invoice / receipt. */
+  documentUrl?: string;
+  documentImageUrl?: string;
+  whatsappManual?: boolean;
+  whatsappMessages?: { document: string; completed: string };
+  paymentMethod?: string | null;
+  paymentReference?: string | null;
 };
 
 const UNPAID = ["draft", "pending_payment"];
@@ -59,10 +68,11 @@ export default function OrderDetailPage() {
   }
 
   const unpaid = UNPAID.includes(order.status);
+  const staffOrder = order.source === "admin";
   const pickup = order.fulfillment === "pickup";
   const addr = (order.addressSnapshot ?? null) as Record<string, string | number | null> | null;
   const phone = order.user?.phone ?? (addr?.contactPhone as string | undefined) ?? null;
-  const email = order.user?.email ?? null;
+  const email = (addr?.contactEmail as string | undefined) ?? order.user?.email ?? null;
   const itemCount = order.items.reduce((s, i) => s + i.qty, 0);
   const stage = unpaid ? stageOf({ ...order, paymentTries: order.payments?.length ?? 0 }) : null;
   const msg = unpaid
@@ -78,13 +88,18 @@ export default function OrderDetailPage() {
           stage ? (
             <span className={cn("rounded-full px-2.5 py-1 text-[11px] font-semibold", STAGE_LABEL[stage].tone)}>{STAGE_LABEL[stage].label}</span>
           ) : (
-            <Badge status={order.status}>{orderStatusLabel(order.status, order.fulfillment)}</Badge>
+            <>
+              <Badge status={order.status}>{orderStatusLabel(order.status, order.fulfillment)}</Badge>
+              {staffOrder ? <AdminOrderTag className="py-1" /> : null}
+            </>
           )
         }
         subtitle={
           unpaid
             ? `Not paid · last active ${timeAgo(order.updatedAt ?? order.createdAt)}`
-            : `Placed ${formatDateTime(order.createdAt)} · ${itemCount} item${itemCount === 1 ? "" : "s"} · ${pickup ? "Pickup" : "Delivery"}`
+            : `${staffOrder ? "Entered from a DM" : "Placed"} ${formatDateTime(order.createdAt)} · ${itemCount} item${itemCount === 1 ? "" : "s"} · ${pickup ? "Pickup" : "Delivery"}${
+                staffOrder ? ` · Customer messaged by ${order.contactChannel === "email" ? "email" : "WhatsApp"}` : ""
+              }`
         }
       />
 
@@ -116,14 +131,17 @@ export default function OrderDetailPage() {
                     { label: "Subtotal", value: formatNgn(order.subtotal) },
                     { label: "Delivery", value: pickup ? "Pickup" : order.deliveryFee > 0 ? formatNgn(order.deliveryFee) : "Paid to rider on arrival" },
                     ...(order.discount > 0 ? [{ label: `Discount${order.promoCode ? ` (${order.promoCode})` : ""}`, value: `−${formatNgn(order.discount)}` }] : []),
-                    { label: unpaid ? "Total (not paid)" : "Paid online", value: <span className="font-display text-lg">{formatNgn(order.total)}</span> },
+                    {
+                      label: unpaid ? "Total (not paid)" : staffOrder ? (order.paidAt ? "Paid" : "Amount due") : "Paid online",
+                      value: <span className="font-display text-lg">{formatNgn(order.total)}</span>,
+                    },
                   ]}
                 />
               </div>
             </Panel>
 
             {order.notes ? (
-              <Panel title="Customer note">
+              <Panel title={staffOrder ? "Order note" : "Customer note"}>
                 <p className="text-sm text-deep/80">“{order.notes}”</p>
               </Panel>
             ) : null}
@@ -145,35 +163,37 @@ export default function OrderDetailPage() {
               )}
             </Panel>
 
-            <Panel title="Payments">
-              {order.payments?.length ? (
-                <ul className="divide-y divide-deep/5 text-sm">
-                  {order.payments.map((p) => (
-                    <li key={p.reference} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-                      <div className="min-w-0">
-                        <p className="font-mono text-xs text-deep/70">{p.reference}</p>
-                        <p className="text-xs text-deep/50">
-                          {p.provider} · {formatDateTime(p.createdAt)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{formatNgn(p.amount)}</span>
-                        <span
-                          className={cn(
-                            "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                            p.status === "success" ? "bg-tea/15 text-deep" : p.status === "failed" ? "bg-danger/10 text-danger" : "bg-off-white text-deep/70",
-                          )}
-                        >
-                          {p.status === "success" ? "Paid" : p.status === "failed" ? "Failed" : "Pending"}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-deep/55">No payment attempts yet.</p>
-              )}
-            </Panel>
+            {staffOrder ? null : (
+              <Panel title="Payments">
+                {order.payments?.length ? (
+                  <ul className="divide-y divide-deep/5 text-sm">
+                    {order.payments.map((p) => (
+                      <li key={p.reference} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs text-deep/70">{p.reference}</p>
+                          <p className="text-xs text-deep/50">
+                            {p.provider} · {formatDateTime(p.createdAt)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold">{formatNgn(p.amount)}</span>
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                              p.status === "success" ? "bg-tea/15 text-deep" : p.status === "failed" ? "bg-danger/10 text-danger" : "bg-off-white text-deep/70",
+                            )}
+                          >
+                            {p.status === "success" ? "Paid" : p.status === "failed" ? "Failed" : "Pending"}
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-deep/55">No payment attempts yet.</p>
+                )}
+              </Panel>
+            )}
           </>
         }
         aside={
@@ -206,7 +226,11 @@ export default function OrderDetailPage() {
                     <Badge status={order.status}>{orderStatusLabel(order.status, order.fulfillment)}</Badge>
                     {order.paidAt ? <span className="text-xs text-deep/50">Paid {timeAgo(order.paidAt)}</span> : null}
                   </div>
-                  <StatusActionBar order={order} onUpdated={() => void load()} />
+                  {staffOrder ? (
+                    <StaffOrderStatus key={`${order.status}-${order.paidAt ?? ""}`} order={order} phone={phone} onUpdated={() => void load()} />
+                  ) : (
+                    <StatusActionBar order={order} onUpdated={() => void load()} />
+                  )}
                 </>
               )}
             </Panel>
@@ -255,6 +279,7 @@ export default function OrderDetailPage() {
                     <span>{String(addr.formattedAddress ?? (pickup ? "Customer collects" : "—"))}</span>
                   </p>
                   {addr.landmark ? <p className="text-deep/70">Landmark: {String(addr.landmark)}</p> : null}
+                  {order.scheduledFor ? <p className="text-deep/70">Date: {formatDate(order.scheduledFor)}</p> : null}
                   {addr.contactPhone ? <p className="text-deep/70">Contact: {String(addr.contactPhone)}</p> : null}
                   {!pickup && order.deliveryFeeAgreed ? (
                     <p className="rounded-xl bg-honey-soft px-3 py-2 text-xs text-deep">Customer agreed to pay the delivery fee to the rider.</p>

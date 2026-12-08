@@ -3,11 +3,23 @@ import { createHash, randomBytes } from "node:crypto";
 import { camel, db, maybe, must, snake } from "../db";
 import { env } from "../env";
 import { badRequest, forbidden, int, notFound, optStr, str } from "../http";
-import { isEmail } from "../contact";
-import { announceProduct, notifyEventUpdated, notifyOrderStatus, notifyStaffInvite } from "../notify";
+import { isEmail, isPhone, normalizePhone } from "../contact";
+import {
+  announceProduct,
+  notifyEventUpdated,
+  notifyOrderStatus,
+  notifyStaffInvite,
+  notifyStaffOrderCompleted,
+  notifyStaffOrderDocument,
+  staffOrderWhatsappText,
+  whatsappAuto,
+  type ContactChannel,
+} from "../notify";
 import { route } from "../router";
 import { publicUser, requireStaff, signToken, type DbUser } from "../session";
-import { getOrder, getSettings, hydrateOrders, logStatus, type OrderRow } from "../services/orders";
+import { getOrder, getSettings, hydrateOrders, logStatus, orderContact, type OrderRow } from "../services/orders";
+import { orderDocumentUrl } from "../documents";
+import { BANK_ACCOUNTS, findBankAccount } from "../bank-accounts";
 import { mapBanner, mapCategory, mapItem } from "./catalogue";
 import { mapEvent } from "./events";
 
@@ -312,6 +324,8 @@ route("GET", "/admin/orders", async ({ req, query }) => {
   const status = query.get("status");
   if (status) q = q.in("status", status.split(","));
   else q = q.not("status", "in", "(draft,pending_payment)");
+  const source = query.get("source");
+  if (source === "admin" || source === "website") q = q.eq("source", source);
   const search = (query.get("q") ?? "").replace(/[%_,()]/g, " ").trim();
   if (search) {
     // Order number, or a customer's name / phone / email.
@@ -389,7 +403,11 @@ route("GET", "/admin/orders/:id", async ({ req, params }) => {
       .order("created_at", { ascending: false }),
     "order payments",
   ) as Row[];
-  return { ...o, payments: payments.map((r) => camel(r)) };
+  return {
+    ...o,
+    payments: payments.map((r) => camel(r)),
+    ...(o.source === "admin" ? await staffShare(o) : {}),
+  };
 });
 
 // ───────────────────────── Dashboard ─────────────────────────
@@ -455,9 +473,15 @@ const NEXT_STATUS: Record<string, string[]> = {
   delivered: ["completed"],
 };
 
+/** Staff can set orders they entered to any of these, in any order. */
+const STAFF_ORDER_STATUSES = ["placed", "accepted", "preparing", "ready_for_delivery", "out_for_delivery", "delivered", "completed", "cancelled"];
+
 async function moveOrder(id: string, status: string, note: string | null, extra: Row = {}) {
   const order = await getOrder(id);
-  if (order.status !== status && !(NEXT_STATUS[order.status] ?? []).includes(status)) {
+  const staffOrder = order.source === "admin";
+  if (staffOrder) {
+    if (!STAFF_ORDER_STATUSES.includes(status)) throw badRequest(`"${status}" isn't a valid status.`);
+  } else if (order.status !== status && !(NEXT_STATUS[order.status] ?? []).includes(status)) {
     throw badRequest(`Can't move an order from "${order.status}" to "${status}".`);
   }
   must(
@@ -469,9 +493,13 @@ async function moveOrder(id: string, status: string, note: string | null, extra:
   );
   await logStatus(id, status, note);
   const updated = await getOrder(id);
-  const customer = camel<DbUser>(must(await db().from("users").select("*").eq("id", updated.userId).single(), "customer"));
-  const phone = customer.phone ?? (updated.addressSnapshot?.contactPhone as string | undefined) ?? null;
-  await notifyOrderStatus(updated, { ...customer, phone }, note);
+  const contact = await orderContact(updated);
+  if (!staffOrder) {
+    await notifyOrderStatus(updated, contact, note);
+  } else if (status === "completed" && order.status !== "completed") {
+    // Staff orders: the only update the customer gets after the invoice.
+    await notifyStaffOrderCompleted(updated, contact, updated.contactChannel ?? "whatsapp");
+  }
   const [withUser] = await withUsers([updated]);
   return withUser;
 }
@@ -489,6 +517,245 @@ route("POST", "/admin/orders/:id/delivery", async ({ req, params, body }) => {
     etaMinutes: int(body.etaMinutes ?? 30, "ETA", { min: 1, max: 600 }),
   };
   return moveOrder(params.id, "out_for_delivery", `Rider: ${delivery.riderName}`, { delivery });
+});
+
+// ───────────────────────── Orders taken by staff ─────────────────────────
+
+/** Existing customer by phone or email, or a new account (no marketing emails: they never opted in). */
+async function findOrCreateCustomer(p: { fullName: string; phone: string | null; email: string | null }): Promise<DbUser> {
+  const byPhone = p.phone ? maybe(await db().from("users").select("*").eq("phone", p.phone).maybeSingle(), "customer by phone") : null;
+  const byEmail = p.email ? maybe(await db().from("users").select("*").eq("email", p.email).maybeSingle(), "customer by email") : null;
+  const found = byPhone ?? byEmail;
+  if (found) {
+    // Fill gaps only; never take a phone/email that another account already uses.
+    const patch: Row = {};
+    if (!found.full_name) patch.full_name = p.fullName;
+    if (!found.phone && p.phone && !byPhone) patch.phone = p.phone;
+    if (!found.email && p.email && !byEmail) patch.email = p.email;
+    if (Object.keys(patch).length) {
+      await db().from("users").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", found.id);
+    }
+    return camel<DbUser>({ ...found, ...patch });
+  }
+  const created = must(
+    await db()
+      .from("users")
+      .insert({ full_name: p.fullName, phone: p.phone, email: p.email, marketing_opt_in: false })
+      .select("*")
+      .single(),
+    "create customer",
+  );
+  return camel<DbUser>(created);
+}
+
+type StaffLine = { itemId: string | null; variantId: string | null; name: string; unitPrice: number; qty: number; note: string | null };
+
+function staffLines(v: unknown): StaffLine[] {
+  if (!Array.isArray(v) || !v.length) throw badRequest("Add at least one item.");
+  if (v.length > 50) throw badRequest("That's too many lines for one order.");
+  return v.map((raw, i) => {
+    const l = (raw ?? {}) as Row;
+    const n = i + 1;
+    return {
+      itemId: optStr(l.itemId, 80) ?? null,
+      variantId: optStr(l.variantId, 80) ?? null,
+      name: str(l.name, `Item ${n} name`, { max: 120 }),
+      unitPrice: int(l.unitPrice, `Item ${n} price`, { min: 0, max: 1_000_000_000 }),
+      qty: int(l.qty ?? 1, `Item ${n} quantity`, { min: 1, max: 999 }),
+      note: optStr(l.note, 200) ?? null,
+    };
+  });
+}
+
+/**
+ * An order that came in by WhatsApp / Instagram DM or a call. Prices are what
+ * staff agreed with the customer. The invoice goes out on the chosen channel.
+ */
+route("POST", "/admin/orders", async ({ req, body }) => {
+  const staff = await requireStaff(req);
+  const c = (body.customer ?? {}) as Row;
+  const fullName = str(c.fullName, "Customer name", { min: 2, max: 80 });
+  const phoneRaw = optStr(c.phone, 30);
+  const emailRaw = optStr(c.email, 120)?.toLowerCase();
+  if (phoneRaw && !isPhone(phoneRaw)) throw badRequest("Enter a valid WhatsApp number, e.g. 0803 123 4567.");
+  if (emailRaw && !isEmail(emailRaw)) throw badRequest("Enter a valid email address.");
+  const phone = phoneRaw ? normalizePhone(phoneRaw) : null;
+  const email = emailRaw ?? null;
+
+  const channel: ContactChannel = body.channel === "email" ? "email" : "whatsapp";
+  if (channel === "whatsapp" && !phone) throw badRequest("Add the customer's WhatsApp number, or choose email.");
+  if (channel === "email" && !email) throw badRequest("Add the customer's email, or choose WhatsApp.");
+
+  const status = str(body.status ?? "accepted", "Status", { max: 40 });
+  if (!STAFF_ORDER_STATUSES.includes(status) || status === "cancelled") throw badRequest(`"${status}" isn't a valid starting status.`);
+
+  const fulfillment = body.fulfillment === "pickup" ? "pickup" : "delivery";
+  const address = optStr(body.address, 300);
+  if (fulfillment === "delivery" && !address) throw badRequest("Add the delivery address.");
+
+  let scheduledFor: string | null = null;
+  const when = optStr(body.scheduledFor, 40);
+  if (when) {
+    const d = new Date(when);
+    if (Number.isNaN(d.getTime())) throw badRequest("Enter a valid date.");
+    scheduledFor = d.toISOString();
+  }
+
+  const lines = staffLines(body.items);
+  const subtotal = lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
+  const deliveryFee = fulfillment === "pickup" ? 0 : int(body.deliveryFee ?? 0, "Delivery fee", { min: 0, max: 1_000_000_000 });
+  const discount = Math.min(int(body.discount ?? 0, "Discount", { min: 0, max: 1_000_000_000 }), subtotal + deliveryFee);
+  const total = subtotal + deliveryFee - discount;
+  const paid = body.paid === true;
+  const payment = paid ? paymentFields(body) : { payment_method: null, payment_reference: null };
+  const notes = optStr(body.notes, 500) ?? null;
+  const account = body.bankAccountId === undefined ? BANK_ACCOUNTS[0] : findBankAccount(body.bankAccountId);
+  if (!account) throw badRequest("Pick the account the customer should pay into.");
+  const payTo = { bank: account.bank, accountNumber: account.accountNumber, accountName: account.accountName };
+
+  const customer = await findOrCreateCustomer({ fullName, phone, email });
+  const settings = fulfillment === "pickup" ? await getSettings() : null;
+  const contact = { contactName: fullName, contactPhone: phone, contactEmail: email };
+  const snapshot =
+    fulfillment === "pickup"
+      ? { pickup: true, formattedAddress: settings?.pickupAddress ? `Pickup · ${settings.pickupAddress}` : "Pickup", ...contact }
+      : { formattedAddress: address, landmark: optStr(body.landmark, 120) ?? null, ...contact };
+
+  const now = new Date().toISOString();
+  const created = must(
+    await db()
+      .from("orders")
+      .insert({
+        user_id: customer.id,
+        status,
+        subtotal,
+        delivery_fee: deliveryFee,
+        discount,
+        total,
+        notes,
+        scheduled_for: scheduledFor,
+        address_snapshot: snapshot,
+        fulfillment,
+        paid_at: paid ? now : null,
+        ...payment,
+        pay_to: payTo,
+        source: "admin",
+        contact_channel: channel,
+        created_by: staff.id,
+      })
+      .select("id")
+      .single(),
+    "create staff order",
+  ) as Row;
+  const orderId = created.id as string;
+
+  // Lines picked from the menu keep their photo; anything else is a custom line.
+  const ids = [...new Set(lines.map((l) => l.itemId).filter(Boolean))] as string[];
+  const menu = ids.length ? (must(await db().from("items").select("id, images").in("id", ids), "order menu items") as Row[]) : [];
+  const images = new Map(menu.map((m) => [m.id as string, ((m.images as string[] | null) ?? [])[0] ?? null]));
+  must(
+    await db()
+      .from("order_items")
+      .insert(
+        lines.map((l) => {
+          const onMenu = l.itemId !== null && images.has(l.itemId);
+          return {
+            order_id: orderId,
+            item_id: onMenu ? l.itemId : "custom",
+            variant_id: onMenu ? l.variantId : null,
+            name_snapshot: l.name,
+            unit_price: l.unitPrice,
+            qty: l.qty,
+            note: l.note,
+            image: onMenu ? images.get(l.itemId!) : null,
+          };
+        }),
+      ),
+    "staff order items",
+  );
+  await logStatus(orderId, status, `Entered by ${staff.fullName || "staff"} from a direct message${paid ? " (paid)" : ""}`);
+
+  // Already paid: the receipt is the first (and only) document they need.
+  const order = await getOrder(orderId);
+  const { sent } = await notifyStaffOrderDocument(order, { fullName, phone, email }, channel, paid ? "receipt" : "invoice", orderDocumentUrl(orderId));
+  const [withUser] = await withUsers([order]);
+  return { ...withUser, documentSent: sent > 0, sendManually: channel === "whatsapp" && !whatsappAuto };
+});
+
+/**
+ * For the staff order page: the invoice/receipt link, and (while WhatsApp isn't
+ * automatic) the messages staff send themselves.
+ */
+async function staffShare(o: OrderRow) {
+  const url = orderDocumentUrl(o.id);
+  const channel = o.contactChannel ?? "whatsapp";
+  const manual = channel === "whatsapp" && !whatsappAuto;
+  const name = manual ? (await orderContact(o)).fullName : null;
+  return {
+    documentUrl: url,
+    /** PNG of the same invoice/receipt, to share straight into the chat. */
+    documentImageUrl: `${url}/image`,
+    whatsappManual: manual,
+    whatsappMessages: manual
+      ? {
+          document: staffOrderWhatsappText(o, name, o.paidAt ? "receipt" : "invoice", url),
+          completed: staffOrderWhatsappText(o, name, "completed", url),
+        }
+      : undefined,
+  };
+}
+
+/** Accounts staff can ask customers to pay into (see server/bank-accounts.ts). */
+route("GET", "/admin/bank-accounts", async ({ req }) => {
+  await requireStaff(req);
+  return { items: BANK_ACCOUNTS };
+});
+
+const PAYMENT_METHODS = ["bank_transfer", "cash", "pos", "card", "other"];
+
+function paymentFields(body: Row) {
+  const method = optStr(body.paymentMethod, 40) ?? "bank_transfer";
+  if (!PAYMENT_METHODS.includes(method)) throw badRequest("Pick how the customer paid.");
+  return { payment_method: method, payment_reference: optStr(body.paymentReference, 80) ?? null };
+}
+
+/**
+ * Staff orders are usually paid by transfer after the invoice goes out.
+ * Marking one paid sends the customer their receipt.
+ */
+route("PATCH", "/admin/orders/:id/paid", async ({ req, params, body }) => {
+  await requireStaff(req);
+  const order = await getOrder(params.id);
+  if (order.source !== "admin") throw badRequest("Only orders entered by staff can be marked as paid here.");
+  const paid = body.paid === true;
+  const now = new Date().toISOString();
+  must(
+    await db()
+      .from("orders")
+      .update(
+        paid
+          ? { paid_at: order.paidAt ?? now, ...paymentFields(body), updated_at: now }
+          : { paid_at: null, payment_method: null, payment_reference: null, updated_at: now },
+      )
+      .eq("id", order.id),
+    "mark paid",
+  );
+  await logStatus(order.id, order.status, paid ? "Marked as paid" : "Marked as not paid");
+  const updated = await getOrder(order.id);
+
+  let receiptSent: boolean | undefined;
+  if (paid && !order.paidAt) {
+    const { sent } = await notifyStaffOrderDocument(
+      updated,
+      await orderContact(updated),
+      updated.contactChannel ?? "whatsapp",
+      "receipt",
+      orderDocumentUrl(updated.id),
+    );
+    receiptSent = sent > 0;
+  }
+  const [withUser] = await withUsers([updated]);
+  return { ...withUser, receiptSent, sendManually: updated.contactChannel !== "email" && !whatsappAuto };
 });
 
 // ───────────────────────── Events ─────────────────────────

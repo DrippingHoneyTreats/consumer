@@ -122,7 +122,7 @@ export default async function AboutPage() {
               <>
                 {" · "}
                 <a href={BUSINESS.whatsappUrl} className="font-semibold text-honey">
-                  WhatsApp us
+                  {BUSINESS.whatsappName} on WhatsApp ({BUSINESS.whatsappDisplay})
                 </a>
               </>
             ) : null}

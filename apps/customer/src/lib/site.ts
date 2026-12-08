@@ -7,7 +7,7 @@
 
 export const SITE_URL = (process.env.APP_URL || "https://drippinghoneytreats.com").replace(/\/$/, "");
 
-const whatsappDigits = (process.env.NEXT_PUBLIC_WHATSAPP || "").replace(/\D/g, "");
+import { BUSINESS_WHATSAPP, BUSINESS_WHATSAPP_DISPLAY, BUSINESS_WHATSAPP_NAME } from "./format";
 
 export const BUSINESS = {
   name: "Dripping Honey Treats",
@@ -16,9 +16,12 @@ export const BUSINESS = {
   description:
     "Dripping Honey Treats is a Lagos bakery making fibre-rich pastries (wheat chinchin, wheat cakes and puff-puff), with pickup in Lekki and delivery across Lagos. We also create dessert and snack tables for birthdays, corporate events and weddings.",
   email: "hello@drippinghoneytreats.com",
-  /** E.164 for schema.org, e.g. +2348012345678 (from NEXT_PUBLIC_WHATSAPP). */
-  phone: whatsappDigits ? `+${whatsappDigits}` : undefined,
-  whatsappUrl: whatsappDigits ? `https://wa.me/${whatsappDigits}` : undefined,
+  /** E.164 for schema.org. */
+  phone: `+${BUSINESS_WHATSAPP}`,
+  whatsappUrl: `https://wa.me/${BUSINESS_WHATSAPP}`,
+  /** Shown as "Dripping Honey Treats on WhatsApp · 0815 464 3603". */
+  whatsappName: BUSINESS_WHATSAPP_NAME,
+  whatsappDisplay: BUSINESS_WHATSAPP_DISPLAY,
   address: {
     street: "14 White Sands Beach Estate",
     locality: "Lekki",

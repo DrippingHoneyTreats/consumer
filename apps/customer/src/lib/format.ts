@@ -91,18 +91,19 @@ export function cleanWhatsapp(phone?: string | null): string | null {
   return digits;
 }
 
-/** The business WhatsApp number from NEXT_PUBLIC_WHATSAPP (null if unset). */
-export const BUSINESS_WHATSAPP = cleanWhatsapp(process.env.NEXT_PUBLIC_WHATSAPP);
+/**
+ * The business WhatsApp ("Dripping Honey Treats", 0815 464 3603), digits only.
+ * Lives in code so every page agrees; the number in admin settings can still override it.
+ */
+export const BUSINESS_WHATSAPP = "2348154643603";
+export const BUSINESS_WHATSAPP_NAME = "Dripping Honey Treats";
+/** "0815 464 3603" for display. */
+export const BUSINESS_WHATSAPP_DISPLAY = "0815 464 3603";
 export const BUSINESS_EMAIL = "hello@drippinghoneytreats.com";
 
-/**
- * "Chat with us" link: WhatsApp when a real number is known (optionally one
- * from the API settings), otherwise an email so the link always works.
- */
+/** "Chat with us" WhatsApp link: the number from admin settings if given, else the business number. */
 export function contactLink(text: string, phone?: string | null): string {
-  const number = cleanWhatsapp(phone) ?? BUSINESS_WHATSAPP;
-  if (number) return whatsappLink(number, text);
-  return `mailto:${BUSINESS_EMAIL}?subject=${encodeURIComponent("Dripping Honey Treats")}&body=${encodeURIComponent(text)}`;
+  return whatsappLink(cleanWhatsapp(phone) ?? BUSINESS_WHATSAPP, text);
 }
 
 export function whatsappLink(phone: string, text?: string): string {

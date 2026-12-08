@@ -1,13 +1,15 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Bike, Store } from "lucide-react";
+import { Bike, Plus, Store } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import { playNewOrderBeep } from "@/lib/admin-orders";
 import type { AdminListResponse } from "@/lib/types";
 import { formatNgn, statusLabel, timeAgo, orderStatusLabel } from "@/lib/format";
 import { Badge } from "@/components/ui/Badge";
+import { AdminOrderTag } from "@/components/admin/AdminOrderTag";
 import { OfflineState } from "@/components/ui/EmptyState";
 import { DataTable, FilterTabs, PageHeader, SearchBox, Toolbar, type Tab } from "@/components/admin/kit";
 
@@ -18,18 +20,20 @@ type Row = {
   total: number;
   createdAt: string;
   fulfillment?: "delivery" | "pickup";
+  source?: "website" | "admin";
   items: { qty: number }[];
   user?: { fullName?: string | null; phone?: string | null };
 };
 
-type View = "live" | "new" | "done" | "cancelled" | "all";
+type View = "live" | "new" | "done" | "cancelled" | "admin" | "all";
 
-const VIEWS: Record<View, { label: string; statuses?: string }> = {
+const VIEWS: Record<View, { label: string; statuses?: string; source?: "admin" }> = {
   live: { label: "In progress", statuses: "placed,seen,accepted,preparing,ready_for_delivery,out_for_delivery" },
   new: { label: "New", statuses: "placed,seen" },
   done: { label: "Delivered", statuses: "delivered,completed" },
   cancelled: { label: "Cancelled", statuses: "cancelled,payment_failed" },
-  all: { label: "All paid" },
+  admin: { label: "Admin orders", source: "admin" },
+  all: { label: "All" },
 };
 
 function OrdersTable() {
@@ -56,6 +60,7 @@ function OrdersTable() {
         const res = await apiClient.get<AdminListResponse<Row>>("/admin/orders", {
           limit: 200,
           status: single ?? VIEWS[view].statuses,
+          source: single ? undefined : VIEWS[view].source,
           q: query || undefined,
         });
         // Beep when a brand-new order arrives.
@@ -86,7 +91,19 @@ function OrdersTable() {
     <>
       <PageHeader
         title="Orders"
-        subtitle={single ? `Showing "${statusLabel(single)}" orders.` : "Paid orders. Click an order to see details, update its status or contact the customer."}
+        subtitle={
+          single
+            ? `Showing "${statusLabel(single)}" orders.`
+            : "Paid website orders, plus orders you entered from DMs (labelled Admin order). Click one to see details or update its status."
+        }
+        actions={
+          <Link
+            href="/orders/new"
+            className="inline-flex items-center gap-1.5 rounded-full bg-deep px-4 py-2.5 text-sm font-semibold text-white hover:bg-deep-soft"
+          >
+            <Plus size={16} /> New order
+          </Link>
+        }
       />
       <Toolbar>
         <FilterTabs
@@ -110,7 +127,16 @@ function OrdersTable() {
           href={(o) => `/orders/${o.id}`}
           empty={query ? `No orders match "${query}".` : "No orders here yet."}
           columns={[
-            { key: "no", label: "Order", render: (o) => <span className="font-semibold text-deep">{o.orderNo}</span> },
+            {
+              key: "no",
+              label: "Order",
+              render: (o) => (
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-deep">{o.orderNo}</span>
+                  {o.source === "admin" ? <AdminOrderTag /> : null}
+                </span>
+              ),
+            },
             {
               key: "customer",
               label: "Customer",
@@ -139,7 +165,10 @@ function OrdersTable() {
           mobile={(o) => (
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="font-semibold text-deep">{o.orderNo}</p>
+                <p className="flex flex-wrap items-center gap-1.5 font-semibold text-deep">
+                  {o.orderNo}
+                  {o.source === "admin" ? <AdminOrderTag /> : null}
+                </p>
                 <p className="truncate text-sm text-deep/70">{o.user?.fullName || "Customer"}</p>
                 <p className="text-xs text-deep/50">
                   {o.fulfillment === "pickup" ? "Pickup" : "Delivery"} · {timeAgo(o.createdAt)}

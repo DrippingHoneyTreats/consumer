@@ -153,7 +153,7 @@ export default function OrderDetailPage() {
       help={`Hi DHT, I need help with order #${order.orderNo}`}
       hero={
         <div>
-          <p className="text-xs text-white/70">{isDraft ? "Order total" : "You paid"}</p>
+          <p className="text-xs text-white/70">{isDraft ? "Order total" : order.source === "admin" && !order.paidAt ? "Amount due" : "You paid"}</p>
           <p className="font-display text-3xl">{formatNgn(order.total)}</p>
         </div>
       }

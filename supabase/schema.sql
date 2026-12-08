@@ -270,6 +270,24 @@ alter table users add column if not exists pin_locked_until timestamptz;
 alter table addresses add column if not exists state text;
 alter table addresses add column if not exists place_id text;
 
+-- ───────────────────────── Orders taken by staff ─────────────────────────
+-- Orders from WhatsApp / Instagram DMs and calls are entered in the admin
+-- app (source = 'admin'). The customer hears from us three times, on the
+-- channel staff picked: the invoice, the receipt once it's marked paid, and
+-- when it's completed.
+alter table orders add column if not exists source text not null default 'website'
+  check (source in ('website', 'admin'));
+alter table orders add column if not exists contact_channel text
+  check (contact_channel in ('whatsapp', 'email'));
+alter table orders add column if not exists created_by uuid references users(id) on delete set null;
+create index if not exists orders_source_idx on orders (source);
+-- How a staff order was paid (shown on the receipt): bank transfer, cash, POS…
+alter table orders add column if not exists payment_method text;
+alter table orders add column if not exists payment_reference text;
+-- Account the invoice asks the customer to pay into, frozen at the time:
+-- {"bank":"Moniepoint MFB","accountNumber":"3010383586","accountName":"Dripping Honey Treats"}
+alter table orders add column if not exists pay_to jsonb;
+
 -- ───────────────────────── Lock everything down ─────────────────────────
 alter table users enable row level security;
 alter table otp_codes enable row level security;

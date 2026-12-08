@@ -78,6 +78,13 @@ const product = {
   categorySlug: "cakes",
 };
 
+// Order staff entered from a DM: invoice, then receipt once paid.
+const staffDoc = {
+  order: { ...order, orderNo: "DHT1050", createdAt: "2026-12-08T09:00:00Z", deliveryFee: 300000, total: order.total + 300000, payTo: { bank: "Moniepoint MFB", accountNumber: "3010383586", accountName: "Dripping Honey Treats" }, contactChannel: "whatsapp" },
+  customer,
+  url: `${ctx.appUrl}/invoice/sample`,
+};
+
 const all = [
   ["01-signup-code", T.otpEmail(ctx, { code: "482913", purpose: "signup", name: "Ada" })],
   ["02-signin-code", T.otpEmail(ctx, { code: "482913", purpose: "login", name: "Ada" })],
@@ -96,6 +103,8 @@ const all = [
   ["15-admin-new-order", T.adminNewOrderEmail(ctx, { order, customer })],
   ["16-admin-new-event", T.adminNewEventEmail(ctx, { event, customer })],
   ["17-admin-new-customer", T.adminNewCustomerEmail(ctx, { customer, via: "Google" })],
+  ["19-invoice-unpaid", T.orderDocumentEmail(ctx, { kind: "invoice", ...staffDoc })],
+  ["20-receipt-paid", T.orderDocumentEmail(ctx, { kind: "receipt", ...staffDoc, order: { ...staffDoc.order, paidAt: "2026-12-09T10:15:00Z", paymentMethod: "bank_transfer", paymentReference: "GTB-88213" } })],
   ["18-admin-payment-issue", T.adminPaymentIssueEmail(ctx, { orderNo: "DHT1042", reference: "DHT1042-9F3A21", message: "Paid ₦12,000 but the order total is ₦15,000." })],
 ];
 

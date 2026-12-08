@@ -18,6 +18,14 @@ export type OrderRow = Order & {
   paidAt?: string | null;
   fulfillment: "delivery" | "pickup";
   deliveryFeeAgreed: boolean;
+  /** "admin" = entered by staff from a DM or call, not placed on the website. */
+  source?: "website" | "admin";
+  contactChannel?: "whatsapp" | "email" | null;
+  createdBy?: string | null;
+  paymentMethod?: string | null;
+  paymentReference?: string | null;
+  /** Staff orders: account the invoice asks them to pay into. */
+  payTo?: { bank: string; accountNumber: string; accountName: string } | null;
 };
 
 export function mapOrder(row: Row, items: Row[], logs: Row[]): OrderRow {
@@ -255,4 +263,16 @@ export async function addLine(
 
 export async function logStatus(orderId: string, status: string, note?: string | null) {
   must(await db().from("order_status_logs").insert({ order_id: orderId, status, note: note ?? null }), "log status");
+}
+
+/** Who to message about an order: the contact staff entered, else the account. */
+export async function orderContact(order: OrderRow) {
+  const customer = camel<DbUser>(must(await db().from("users").select("*").eq("id", order.userId).single(), "customer"));
+  const snap = order.addressSnapshot ?? {};
+  return {
+    ...customer,
+    fullName: (snap.contactName as string | undefined) || customer.fullName,
+    phone: (snap.contactPhone as string | undefined) ?? customer.phone ?? null,
+    email: (snap.contactEmail as string | undefined) ?? customer.email ?? null,
+  };
 }
