@@ -16,3 +16,8 @@ alter table orders add column if not exists pay_to jsonb;
 -- 2. New business WhatsApp number (0815 464 3603). The number saved in
 --    settings overrides the one in the code, so it must change here too.
 update settings set whatsapp_number = '2348154643603', updated_at = now() where id = 1;
+
+-- 3. Marketing consent (from schema.sql, never applied to this database).
+--    Needed to save new customers from the admin "New order" page, and by
+--    "New on the menu" emails and their unsubscribe link.
+alter table users add column if not exists marketing_opt_in boolean not null default true;

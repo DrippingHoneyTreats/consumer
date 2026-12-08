@@ -152,7 +152,12 @@ export default function NewStaffOrderPage() {
 
     try {
       const order = await apiClient.post<Order & { documentSent: boolean; sendManually: boolean }>("/admin/orders", {
-        customer: { fullName: fullName.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined },
+        // Only the contact for the chosen channel, even if the other field was typed in before switching.
+        customer: {
+          fullName: fullName.trim(),
+          phone: channel === "whatsapp" ? phone.trim() || undefined : undefined,
+          email: channel === "email" ? email.trim() || undefined : undefined,
+        },
         channel,
         items: filled.map((l) => {
           const m = menuByKey.get(l.menuKey);
@@ -207,14 +212,7 @@ export default function NewStaffOrderPage() {
         main={
           <>
             <Panel title="Customer">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="md:col-span-2">
-                  <Input label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Ada Okafor" autoComplete="off" />
-                </div>
-                <Input label="WhatsApp number" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0803 123 4567" inputMode="tel" autoComplete="off" />
-                <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ada@example.com" autoComplete="off" />
-              </div>
-              <p className="mb-2 mt-5 pl-1 text-sm font-semibold text-deep">Send the invoice and updates by</p>
+              <p className="mb-2 pl-1 text-sm font-semibold text-deep">Send the invoice and updates by</p>
               <Choice
                 value={channel}
                 onChange={setChannel}
@@ -223,9 +221,14 @@ export default function NewStaffOrderPage() {
                   { value: "email", label: "Email", icon: <Mail size={16} /> },
                 ]}
               />
-              <p className="mt-2 pl-1 text-xs text-deep/55">
-                We only use this channel for this order. If they already have an account with this number or email, the order is added to it.
-              </p>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                <Input label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Ada Okafor" autoComplete="off" />
+                {channel === "whatsapp" ? (
+                  <Input label="WhatsApp number" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0803 123 4567" inputMode="tel" autoComplete="off" />
+                ) : (
+                  <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ada@example.com" autoComplete="off" />
+                )}
+              </div>
             </Panel>
 
             <Panel
